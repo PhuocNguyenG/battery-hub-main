@@ -93,11 +93,11 @@ const trayDrawScript = (size, fill, color, charging, offline, ink = INK.dark) =>
 
 // A simple device picture drawn on a 32-unit grid with a level bar under it, in the same colours,
 // and a bolt in the corner while charging. Plain strokes and fills, so it stays sharp at 16px.
-const DRAW_TRAY_KIND = `function drawTrayKind(x, s, kind, fill, color, charging, offline, inks) {
+const DRAW_TRAY_KIND = `function drawTrayKind(x, s, kind, fill, color, charging, offline, inks, showLevel = true) {
   const u = s / 32;
   const ink = offline ? inks[1] : inks[0];
   x.save(); x.scale(u, u);
-  x.strokeStyle = ink; x.fillStyle = ink; x.lineWidth = 2.5; x.lineCap = 'round'; x.lineJoin = 'round';
+  x.strokeStyle = ink; x.fillStyle = ink; x.lineWidth = showLevel ? 2.5 : 3.5; x.lineCap = 'round'; x.lineJoin = 'round';
   const rr = (a, b, w, h, r) => { x.beginPath(); x.roundRect(a, b, w, h, r); };
   const line = (...p) => { x.beginPath(); x.moveTo(p[0], p[1]); for (let i = 2; i < p.length; i += 2) x.lineTo(p[i], p[i + 1]); x.stroke(); };
   if (kind === 'mouse') {
@@ -135,6 +135,7 @@ const DRAW_TRAY_KIND = `function drawTrayKind(x, s, kind, fill, color, charging,
     x.beginPath(); x.moveTo(7.5, 7); x.lineTo(24.5, 7); x.lineTo(24.5, 11); x.arc(16, 11, 8.5, 0, Math.PI); x.closePath(); x.fill(); x.stroke();
     line(16, 19, 16, 22);
   }
+  if (!showLevel) { x.restore(); return; }
   // the level bar
   rr(3, 25, 26, 6, 3); x.fillStyle = inks[2]; x.fill();
   if (!offline) { rr(3, 25, Math.max(6, 26 * Math.min(1, fill / 100)), 6, 3); x.fillStyle = color; x.fill(); }
@@ -212,6 +213,32 @@ async function writeTrayPercentIcons(win) {
     icons.forEach((dataUrl, percent) => {
       fs.writeFileSync(path.join(output, `${percent}.png`), Buffer.from(dataUrl.split(',')[1], 'base64'));
     });
+    // Store each pre-rendered PNG separately within a bundle so loading a specific
+    // level doesn't require a canvas or cropping an atlas at runtime.
+    const types = await win.webContents.executeJavaScript(`
+      (() => {
+        ${DRAW_TRAY_KIND}
+        const canvas = document.createElement('canvas');
+        canvas.width = canvas.height = 32;
+        const ctx = canvas.getContext('2d');
+        const inks = ${JSON.stringify(ink)};
+        const kinds = ${JSON.stringify(TRAY_KINDS.filter((kind) => kind !== 'plug'))};
+        return Object.fromEntries(kinds.map((kind) => [kind, Array.from({ length: 101 }, (_, percent) => {
+          ctx.clearRect(0, 0, 32, 32);
+          ctx.save();
+          ctx.translate(1.6, 0.3);
+          ctx.scale(0.9, 0.63);
+          drawTrayKind(ctx, 32, kind, 0, inks[0], false, false, inks, false);
+          ctx.restore();
+          ctx.fillStyle = inks[0];
+          ctx.font = 'bold 20px Arial';
+          ctx.textAlign = 'center';
+          ctx.fillText(String(percent), 16, 30, 30);
+          return canvas.toDataURL('image/png').split(',')[1];
+        })]));
+      })()
+    `);
+    fs.writeFileSync(path.join(output, '..', 'percent-types.json'), JSON.stringify(types) + '\n');
   }
 }
 

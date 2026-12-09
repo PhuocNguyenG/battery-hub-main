@@ -98,6 +98,10 @@ function broadcast(deviceState) {
     mainWindow.webContents.send('battery-update', deviceState);
   }
   try { notifier.check(deviceState); } catch (e) { logLine('ERROR', `notifier failed: ${e && e.stack || e}`); }
+  updateTrayDevice(deviceState);
+}
+
+function updateTrayDevice(deviceState, refreshIcon = false) {
   if (store.getSetting('trayEnabled')) {
     const reading = deviceState.lastReading;
     try {
@@ -113,7 +117,7 @@ function broadcast(deviceState) {
         customIcon: deviceState.customIcon,
         deviceType: deviceState.deviceType,
         order: deviceState.order,
-      });
+      }, refreshIcon);
       flyout.update(tray.list());
     } catch (e) { logLine('ERROR', `tray update failed: ${e && e.stack || e}`); }
   }
@@ -372,7 +376,7 @@ ipcMain.handle('devices:rename', (evt, { id, name }) => {
 // the device's tray picture is switched straight away.
 ipcMain.handle('devices:set-icon', (evt, { id, icon }) => {
   const saved = store.upsertDevice(id, { customIcon: icon || null });
-  try { tray.setDeviceIcon(id, icon || null); flyout.update(tray.list()); } catch (e) { logLine('ERROR', `tray icon change failed: ${e && e.stack || e}`); }
+  if (!saved.hidden) updateTrayDevice(saved, true);
   return saved;
 });
 

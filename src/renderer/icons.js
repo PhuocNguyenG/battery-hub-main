@@ -22,7 +22,7 @@ const ICON_PATHS = {
 function iconFor(product, driverId) {
   const p = (product || '').toLowerCase();
   if (driverId === 'mchose' || driverId === 'audeze' || driverId === 'inzone' || p.includes('headset') || p.includes('headphone') || p.includes('earbud') || p.includes('buds')
-    || /\b(barracuda|blackshark|kraken|nari)\b/.test(p)) return 'headset'; // Razer headsets don't say "headset"
+    || /\b(airpods|barracuda|blackshark|kraken|nari)\b/.test(p)) return 'headset';
   if (driverId === 'playstation' || p.includes('xbox')) return 'controller';
   if (driverId === 'kysona' || p.includes('mouse') || /\bmx (master|anywhere)\b/.test(p)) return 'mouse';
   if (p.includes('keyboard')) return 'keyboard';

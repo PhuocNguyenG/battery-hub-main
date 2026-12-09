@@ -19,7 +19,7 @@ Module._load = function (request, ...rest) {
   if (request === 'electron') return { Tray: FakeTray, Menu: { buildFromTemplate: (t) => t }, nativeImage: { createFromPath: (p) => {
     paths.push(p);
     return { path: p, isEmpty: () => /[\\/]percent[\\/]85\.png$/.test(p) };
-  } } };
+  }, createFromBuffer: (png) => ({ path: png.toString('base64'), isEmpty: () => false }) } };
   if (request === './lang') return { tr: (text) => text };
   return load.call(this, request, ...rest);
 };
@@ -50,14 +50,32 @@ test('numeric tray icons keep the exact percentage, including while charging', (
   tray.removeDevice('m');
   tray.removeDevice('kb');
   tray.setMode('perDevice');
+  tray.setShowType(false);
   tray.setShowPercent(true);
-  tray.updateDevice('ble', { name: 'Bluetooth mouse', capacity: 83, charging: true, offline: false });
+  tray.updateDevice('ble', { name: 'Bluetooth device', capacity: 83, charging: true, offline: false });
   assert.match(paths.at(-1), /percent[\\/]83\.png$/);
-  tray.updateDevice('ble', { name: 'Bluetooth mouse', capacity: 84, charging: true, offline: false });
+  tray.updateDevice('ble', { name: 'Bluetooth device', capacity: 84, charging: true, offline: false });
   assert.match(paths.at(-1), /percent[\\/]84\.png$/);
-  tray.updateDevice('ble', { name: 'Bluetooth mouse', capacity: 85, charging: true, offline: false });
-  assert.match(paths.at(-1), /tray-plug-charging\.png$/);
-  tray.updateDevice('ble', { name: 'Bluetooth mouse', capacity: 84, charging: true, offline: false });
+  tray.updateDevice('ble', { name: 'Bluetooth device', capacity: 85, charging: true, offline: false });
+  assert.match(paths.at(-1), /tray-charging\.png$/);
+  tray.updateDevice('ble', { name: 'Bluetooth device', capacity: 84, charging: true, offline: false });
   tray.setShowPercent(false);
-  assert.match(calls.filter((call) => call.startsWith('image:')).at(-1), /tray-plug-charging\.png$/);
+  assert.match(calls.filter((call) => call.startsWith('image:')).at(-1), /tray-charging\.png$/);
+});
+
+test('each numeric tray icon follows the dashboard even with Show device type off', () => {
+  tray.removeDevice('ble');
+  tray.setShowType(false);
+  tray.setShowPercent(true);
+  const icons = require('../assets/tray/percent-types.json');
+  tray.updateDevice('m', { name: 'Wireless mouse', capacity: 83, offline: false });
+  tray.updateDevice('h', { name: 'AirPods Pro', capacity: 46, offline: false });
+  assert.ok(calls.includes(`image:${icons.mouse[83]}`));
+  assert.ok(calls.includes(`image:${icons.headset[46]}`));
+  const saved = { name: 'AirPods Pro', capacity: 46, offline: false, customIcon: 'speaker' };
+  tray.updateDevice('h', saved, true);
+  assert.equal(calls.filter((call) => call.startsWith('image:')).at(-1), `image:${icons.speaker[46]}`);
+  const before = calls.length;
+  tray.updateDevice('h', saved, true);
+  assert.deepEqual(calls.slice(before), [`image:${icons.speaker[46]}`]);
 });

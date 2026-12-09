@@ -57,10 +57,9 @@ function imageFile(fill, charging, offline, kind) {
   return `${prefix}${bucket}.png`;
 }
 
-// The type picture to show for a device, or null (setting off, or no picture for its type).
+// Use the same icon choice as the dashboard, including a device's custom icon.
 function kindOf(info) {
-  if (!showType) return null;
-  const kind = deviceIconName({ product: info.product, driverId: info.driverId, customIcon: info.customIcon, deviceType: info.deviceType });
+  const kind = deviceIconName({ ...info, product: info.product || info.name });
   return TRAY_KINDS.includes(kind) ? kind : null;
 }
 
@@ -76,11 +75,22 @@ function loadTrayImage(name) {
 
 function imageForDevice(info) {
   const fill = info.capacity;
+  const kind = kindOf(info);
   if (showPercent && Number.isInteger(fill) && fill >= 0 && fill <= 100) {
+    if (kind && kind !== 'plug') {
+      const dir = lightTaskbar ? TRAY_LIGHT_DIR : TRAY_DIR;
+      const file = path.join(dir, 'percent', kind, String(fill));
+      if (!imageCache.has(file)) {
+        const png = require(path.join(dir, 'percent-types.json'))[kind][fill];
+        imageCache.set(file, nativeImage.createFromBuffer(Buffer.from(png, 'base64')));
+      }
+      const img = imageCache.get(file);
+      if (!img.isEmpty()) return { img, file };
+    }
     const icon = loadTrayImage(`percent/${fill}.png`);
     if (!icon.img.isEmpty()) return icon;
   }
-  return loadTrayImage(imageFile(fill, info.charging, false, kindOf(info)));
+  return loadTrayImage(imageFile(fill, info.charging, false, showType ? kind : null));
 }
 
 // Windows keeps the taskbar's own light/dark choice apart from the apps' one: "Choose your default
@@ -139,26 +149,18 @@ function ordered() {
 }
 const isShown = (info) => !info.offline && info.capacity != null;
 
-function render() {
+function render(refreshId) {
   if (!active) return;
   if (mode === 'list') renderList();
-  else renderPerDevice();
+  else renderPerDevice(refreshId);
 }
 
 // info: { name, capacity, charging, offline, order, product, driverId, customIcon, deviceType }
 // Kept while the tray is off too (an update can arrive just after it was turned off); shown only
 // while it is on.
-function updateDevice(id, info) {
+function updateDevice(id, info, refreshIcon = false) {
   devices.set(id, { ...info });
-  render();
-}
-
-// The icon chosen for a device in the app (null = the automatic one): its tray picture follows at once.
-function setDeviceIcon(id, icon) {
-  const info = devices.get(id);
-  if (!info) return;
-  info.customIcon = icon || null;
-  render();
+  render(refreshIcon ? id : undefined);
 }
 
 function removeDevice(id) {
@@ -290,7 +292,7 @@ function leftToRight(n) {
 
 // ---- per-device mode ----
 
-function paintDevice(slot, info) {
+function paintDevice(slot, info, refreshIcon) {
   const { img, file } = imageForDevice(info);
   // The tooltip and menu show the exact level, which changes within one 5% picture.
   const status = statusText(info);
@@ -298,8 +300,8 @@ function paintDevice(slot, info) {
   const quit = tr('Quit Battery Hub');
   // The words too: a change of language repaints the menu.
   const key = `${file}|${info.name}|${status}|${open}|${quit}`;
-  if (slot.key === key) return; // nothing changed; keep shell icon calls rare
-  if (slot.file !== file) slot.tray.setImage(img);
+  if (refreshIcon || slot.file !== file) slot.tray.setImage(img);
+  if (slot.key === key) return; // nothing else changed
   slot.key = key;
   slot.file = file;
   slot.tray.setToolTip(`${info.name}: ${status}`);
@@ -324,13 +326,17 @@ function paintApp(slot) {
   ]));
 }
 
-function renderPerDevice() {
-  const shown = ordered().filter(([, info]) => isShown(info)).map(([, info]) => info);
+function renderPerDevice(refreshId) {
+  const shown = ordered().filter(([, info]) => isShown(info));
   const want = Math.max(shown.length, 1);
   ensureSlots(want);
   showFirst(want);
   // The first card gets the leftmost icon.
-  leftToRight(want).forEach((slot, i) => (shown[i] ? paintDevice(slot, shown[i]) : paintApp(slot)));
+  leftToRight(want).forEach((slot, i) => {
+    if (!shown[i]) return paintApp(slot);
+    const [id, info] = shown[i];
+    paintDevice(slot, info, id === refreshId);
+  });
 }
 
 // ---- single-list mode ----
@@ -415,4 +421,4 @@ function hideAll() {
 // Every device, in the cards' order (the flyout lists them all, connected or not).
 const list = () => ordered().map(([, info]) => info);
 
-module.exports = { setHandlers, setMode, setShowType, setShowPercent, setSortMode, setOrders, setDeviceIcon, updateDevice, removeDevice, sync, start, hideAll, list, watchTaskbarTheme, parseLightTaskbar, imageFile, guidFor };
+module.exports = { setHandlers, setMode, setShowType, setShowPercent, setSortMode, setOrders, updateDevice, removeDevice, sync, start, hideAll, list, watchTaskbarTheme, parseLightTaskbar, imageFile, guidFor };
