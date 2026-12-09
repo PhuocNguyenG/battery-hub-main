@@ -1,0 +1,17 @@
+# dependencies
+node_modules/
+
+# build output
+dist/
+
+# logs & local scratch
+*.log
+
+# personal test tools, never published
+src/main/local-tools.js
+
+# local editor / tooling config
+.claude/
+src/main/system-batteries.exe
+src/main/ble-batteries.exe
+src/main/usb-watch.exe
